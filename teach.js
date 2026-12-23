@@ -25,7 +25,7 @@ async function receive(code, read) { // read 在换成这个学生的设置之�
   if (!info) return { error: "net" };
   use(info); const x = read(); if (!x) return { error: "stale" };
   if (x.demo) return { demo: { code, info, data: x.data, date: x.date } };
-  const less = old && x.date >= old.date ? Math.max(0, count(old.data) - count(x.data)) : 0;
+  const less = old && !Object.keys(x.data.g).length ? old.less || 0 : old && x.date >= old.date ? Math.max(0, count(old.data) - count(x.data)) : 0;
   await db("students", "put", { code, info, data: old ? merge(old.data, x.data) : x.data, date: old && old.date > x.date ? old.date : x.date, less });
   navigator.storage?.persist?.().catch(() => { });
   return { less };
@@ -76,10 +76,10 @@ async function home() {
   show(`<div class="desk"><article class="page"><div class="cover"><div><h1>${TITLE}</h1><p>${cn(REAL)} ${week(REAL)}${rows.length ? `<br>${rows.length} 个学生，今天收到 ${today} 份打卡` : ""}</p></div>${whale("#4D6BFE", "#3350DB", true)}</div>${waves}
   ${inbox.length ? `<p class="warn">有 ${inbox.length} 条打卡先留着，还没读到学生网站的单词表。刷新这个页面会再试。</p>` : ""}
   ${rows.length ? `<div class="who">${rows.map(r => `<a href="#${r.code}"><div><b class="nm">${esc(r.name)}</b><small class="${r.ago > 0 ? "late" : ""}">${r.ago <= 0 ? "今天已打卡" : r.ago === 1 ? "昨天打卡，今天还没收到" : `${cn(r.date)}以后没收到，已 ${r.ago} 天`}</small>${r.less ? '<small class="late">可能丢过数据</small>' : ""}</div><div><b>${r.n}</b><small>学会的词${r.total ? `，共 ${+r.total}` : ""}</small></div><div><b>${r.s.n}</b><small>连续打卡天数</small></div><div><b>${r.pc || "无"}</b><small>最近一次答对</small></div><div><b>${r.owe}</b><small>到今天该做的</small></div></a>`).join("")}</div>
-  <h2>长期保管</h2><p class="hint">所有记录都存在这个浏览器里，只增不减。浏览器也可能被清理，所以每周下载一次，放到电脑或网盘里。换电脑时，在新电脑上选这个文件就能全部恢复。</p><div class="acts left"><button class="btn small" id="dl">下载全部学生的存档</button></div>`
+  <h2>长期保管</h2><p class="hint">所有记录都存在这个浏览器里，只增不减。浏览器也可能被清理，所以每周下载一次，放到电脑或网盘里。换电脑时，在新电脑上选这个文件就能全部恢复。</p><div class="acts left"><button class="btn small" id="dl">${WX ? "复制" : "下载"}全部学生的存档</button></div>`
   : '<p class="hint">还没有收到记录。点开学生发来的打卡链接，学生就会出现在这里。</p>'}
   ${takeBox}</article></div>`); takeWire();
-  if ($("#dl")) $("#dl").onclick = e => { if (WX) return e.target.textContent = "微信里存不了文件，请用浏览器打开"; download(`${TITLE} 全部存档 ${REAL}.json`, { all: TITLE, saved: REAL, students: all }); e.target.textContent = "已下载"; };
+  if ($("#dl")) $("#dl").onclick = e => { if (WX) return copyParts(all.flatMap(r => { use(r.info, r.data, r.date); return archiveParts(true); }), e.target, "已复制，可以粘贴到文件传输助手保存"); download(`${TITLE} 全部存档 ${REAL}.json`, { all: TITLE, saved: REAL, students: all }); e.target.textContent = "已下载"; };
 }
 const tabs = (code, on) => `<nav class="tabs" aria-label="${code}">${[["", "进度"], ["/words", "单词"], ["/paper", "A4 单词纸"]].map(([k, t]) => `<a href="#${code}${k}" ${k === on ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav>`;
 const pickDay = (d, code, path) => `<div class="pickday"><label>哪一天 <select id="day">${DAYS.map((x, i) => `<option value="${x.date}" ${x === d ? "selected" : ""}>第 ${i + 1} 天，${cn(x.date)}</option>`).join("")}</select></label></div>`;
@@ -90,7 +90,7 @@ function progress(r, note, demo) {
   const s = streak(), t = st.days[TODAY] || {}, ago = gapDay(TODAY, REAL), { wait, due } = todo(), code = r.code;
   const bad = Object.entries(st.wrong).sort((a, b) => b[1] - a[1]).slice(0, 40), days = Object.entries(st.days).filter(x => x[1].tot || x[1].done).sort((a, b) => a[0] < b[0] ? 1 : -1), thin = days.filter(x => !x[1].tot).length;
   show(`<div class="desk"><article class="page"><h1 class="rt">${esc(NAME)}</h1><p class="hint">${demo ? "这是体验模式里的记录，不是正式进度，没有收进来。" : `${note ? note + " " : ""}最近一份是 ${cn(TODAY)} ${week(TODAY)}的${ago > 0 ? `，之后 ${ago} 天的情况还没收到` : ""}。`}</p>${demo ? "" : tabs(code, "")}
-  ${r.less > 0 ? `<p class="warn">最近收到的记录比存档少 ${r.less} 个词，学生的设备可能丢过数据。你的存档没有减少。点最下面的“下载这个学生的存档”，发给学生，在学生网站的“进度”页里恢复。</p>` : ""}${thin ? `<p class="warn">有 ${thin} 天只知道打了卡，没有明细。让学生点“发送完整存档”，你在“全部学生”页选那个文件，就能补全。</p>` : ""}
+  ${r.less > 0 ? `<p class="warn">最近收到的记录比存档少 ${r.less} 个词，学生的设备可能丢过数据。你的存档没有减少。点最下面的“${WX ? "复制" : "下载"}这个学生的存档”，发给学生，在学生网站的“进度”页里恢复。</p>` : ""}${thin ? `<p class="warn">有 ${thin} 天只知道打了卡，没有明细。让学生在“进度”页点“发送完整存档”（微信里叫“复制完整存档”）。发来的是链接就逐个点开，是文件就在“全部学生”页选它。</p>` : ""}
   <div class="stats four"><div><b>${learned()}</b><span>学会的词${TOTAL ? `，共 ${+TOTAL}` : ""}</span></div><div><b>${s.n}</b><span>连续打卡天数</span></div><div><b>${s.total}</b><span>总打卡天数</span></div><div><b>${pc(t) || "无"}</b><span>最近一次答对</span></div></div>
   ${demo ? "" : `<h2>按计划，到今天该做的</h2><ul class="list">${wait.map(d => `<li><span>学 ${cn(d.date)}的新词</span><span>${Object.keys(G(d).known).length} / ${d.words.length}</span></li>`).join("")}${due.map(d => `<li><span>复习 ${cn(d.date)}的词，第 ${G(d).rounds.length + 1} 轮</span><span>${dueDate(d) < REAL ? `已过 ${gapDay(dueDate(d), REAL)} 天` : "今天"}</span></li>`).join("")}</ul>${wait.length + due.length ? "" : '<p class="hint">没有欠下的。</p>'}`}
   <h2>每组词沉到了哪一层</h2>${layers()}
@@ -98,7 +98,7 @@ function progress(r, note, demo) {
   <h2>容易错的词</h2>${bad.length ? `<ul class="list two">${bad.map(([w, k]) => `<li><span class="en">${esc(w)}</span><span>错 ${+k} 次</span></li>`).join("")}</ul>` : '<p class="hint">还没有。</p>'}
   <h2>遇到的海洋伙伴：${st.pets.length} 位</h2><div class="tank">${st.pets.filter(n => PET[n]).map(n => petCell(PET[n])).join("")}</div>
   <h2>捞到的漂流瓶：${st.bottles.length} 个</h2><ul class="list">${st.bottles.filter(i => BOTTLES[i]).map(i => `<li><span>${esc(BOTTLES[i][0])}</span><span>${st.at[i] ? cn(st.at[i]) : ""}</span></li>`).join("")}</ul>
-  ${demo ? "" : `<h2>存档</h2><div class="acts left"><button class="btn small line" id="one">下载这个学生的存档</button><button class="btn small line" id="rm">移除这个学生</button></div>`}</article></div>`, true); petClicks();
+  ${demo ? "" : `<h2>存档</h2><div class="acts left"><button class="btn small line" id="one">${WX ? "复制" : "下载"}这个学生的存档</button><button class="btn small line" id="rm">移除这个学生</button></div>`}</article></div>`, true); petClicks();
   if (demo) return;
   $("#one").onclick = e => saveFile(st, TODAY, false, e.target, false);
   $("#rm").onclick = async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "会删掉这个学生的全部记录，再点一次确认"; return; } await db("students", "delete", code); location.hash = ""; };
