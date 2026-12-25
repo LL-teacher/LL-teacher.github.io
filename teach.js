@@ -16,7 +16,7 @@ async function fetchInfo(code) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 12000);
   try { const r = await fetch(siteUrl(code) + "data.json?" + Date.now(), { signal: c.signal, cache: "no-store" }); const x = r.ok ? await r.json() : null; return goodInfo(x, code) ? x : null; } catch { return null; } finally { clearTimeout(t); }
 }
-function use(info, data, date) { window.DAYS = info.days; window.BOTTLES = info.bottles; useSite(info.site, info.pets); st = Object.assign(blank(), data); TODAY = date || REAL; }
+function use(info, data, date) { window.DAYS = info.days; window.BOTTLES = info.bottles; window.BOOKS = info.books || {}; useSite(info.site, info.pets); st = Object.assign(blank(), data); TODAY = date || REAL; }
 
 /* ---------- 收记录 ---------- */
 async function receive(code, read) { // read 在换成这个学生的设置之后才读；返回 {error} 或 {demo} 或 {less}
@@ -101,9 +101,10 @@ function progress(r, note, demo) {
   <h2>每组词沉到了哪一层</h2>${layers()}
   <h2>每天的记录</h2><div class="log"><table><tr><th>日期</th><th>新词</th><th>复习</th><th>一次答对</th><th>例句</th><th>没记牢</th></tr>${days.map(([d, x]) => `<tr><td>${cn(d)}</td>${x.tot ? `<td>${+x.n}</td><td>${+x.r}</td><td>${pc(x)}</td><td>${dayLog(d)[0] ? drillShort(dayLog(d)) : ""}</td><td class="en">${x.hard.map(esc).join(", ")}</td>` : `<td></td><td></td><td></td><td>${dayLog(d)[0] ? drillShort(dayLog(d)) : ""}</td><td>已打卡，没有明细</td>`}</tr>`).join("")}</table></div>
   <h2>容易错的词</h2>${bad.length ? `<ul class="list two">${bad.map(([w, k]) => `<li><span class="en">${esc(w)}</span><span>错 ${+k} 次</span></li>`).join("")}</ul>` : '<p class="hint">还没有。</p>'}
-  <h2>遇到的海洋伙伴：${st.pets.length} 位</h2><div class="tank">${st.pets.filter(n => PET[n]).map(n => petCell(PET[n])).join("")}</div>
+  <h2>海洋伙伴和书的梳理</h2>${parts().length ? `<p class="hint">一章一位，学完一小节升一级，点开看这一章收到的话。</p>` : ""}<div class="tank pals">${[...new Set(parts().map(x => x.d.book))].flatMap(b => pals(b).filter(c => c.got)).map(palCell).join("")}${st.pets.filter(n => PET[n]).map(n => petCell(PET[n])).join("")}</div>
   <h2>捞到的漂流瓶：${st.bottles.length} 个</h2><ul class="list">${st.bottles.filter(i => BOTTLES[i]).map(i => `<li><span>${esc(BOTTLES[i][0])}</span><span>${st.at[i] ? cn(st.at[i]) : ""}</span></li>`).join("")}</ul>
   ${demo ? "" : `<h2>恢复和存档</h2><p class="hint">学生换了设备或丢了进度，把恢复链接发过去，点开就能接着学。${IN_WX ? "" : "存档文件里是全部明细。"}</p><div class="acts left"><button class="btn small" id="back">复制恢复链接</button>${IN_WX ? "" : '<button class="btn small line" id="one">下载这个学生的存档</button>'}<button class="btn small line" id="rm">移除这个学生</button></div>`}</article></div>`, true); petClicks();
+  petClicks();
   if (demo) return;
   $("#back").onclick = e => copy(`${NAME} 的学习进度，点开就恢复：\n${siteUrl(code)}#${code}/${pack(null, true).code}`, e.target, "已复制，去微信粘贴给学生");
   if ($("#one")) $("#one").onclick = e => { download(`${NAME} 学习存档 ${TODAY}.json`, JSON.parse(fileText(st, TODAY, false))); e.target.textContent = "已下载"; };
