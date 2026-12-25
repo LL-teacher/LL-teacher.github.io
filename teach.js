@@ -16,7 +16,7 @@ async function fetchInfo(code) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 12000);
   try { const r = await fetch(siteUrl(code) + "data.json?" + Date.now(), { signal: c.signal, cache: "no-store" }); const x = r.ok ? await r.json() : null; return goodInfo(x, code) ? x : null; } catch { return null; } finally { clearTimeout(t); }
 }
-function use(info, data, date) { window.DAYS = info.days; window.BOTTLES = info.bottles; useSite(info.site, info.pets); st = data || blank(); TODAY = date || REAL; }
+function use(info, data, date) { window.DAYS = info.days; window.BOTTLES = info.bottles; useSite(info.site, info.pets); st = Object.assign(blank(), data); TODAY = date || REAL; }
 
 /* ---------- 收记录 ---------- */
 async function receive(code, read) { // read 在换成这个学生的设置之后才读；返回 {error} 或 {demo} 或 {less}
@@ -86,7 +86,7 @@ async function home() {
   ${takeBox}</article></div>`); takeWire();
   if ($("#dl")) $("#dl").onclick = e => { if (IN_WX) return backup(all.flatMap(r => { use(r.info, r.data, r.date); return packAll().map(c => `${NAME} ${cn(TODAY)}的存档：${siteUrl("teacher")}#${student}/${c}`); }), e.target); download(`${TITLE} 全部存档 ${REAL}.json`, { all: TITLE, saved: REAL, students: all }); e.target.textContent = "已下载"; };
 }
-const tabs = (code, on) => `<nav class="tabs" aria-label="${code}">${[["", "进度"], ["/words", "单词"], ["/paper", "A4 单词纸"]].map(([k, t]) => `<a href="#${code}${k}" ${k === on ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav>`;
+const tabs = (code, on) => `<nav class="tabs" aria-label="${code}">${[["", "进度"], ["/drill", "例句"], ["/words", "单词"], ["/paper", "A4 单词纸"]].map(([k, t]) => `<a href="#${code}${k}" ${k === on ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav>`;
 const pickDay = (d, code, path) => `<div class="pickday"><label>哪一天 <select id="day">${DAYS.map((x, i) => `<option value="${x.date}" ${x === d ? "selected" : ""}>第 ${i + 1} 天，${cn(x.date)}</option>`).join("")}</select></label></div>`;
 const dayOf = date => byDate(date) || DAYS.filter(d => G(d).learned).pop() || DAYS.find(d => Object.keys(G(d).known).length) || DAYS[0];
 const wireDay = (code, path) => { const s = $("#day"); if (s) s.onchange = () => location.hash = `${code}/${path}/${s.value}`; };
@@ -99,7 +99,7 @@ function progress(r, note, demo) {
   <div class="stats four"><div><b>${learned()}</b><span>学会的词${TOTAL ? `，共 ${+TOTAL}` : ""}</span></div><div><b>${s.n}</b><span>连续打卡天数</span></div><div><b>${s.total}</b><span>总打卡天数</span></div><div><b>${pc(t) || "无"}</b><span>最近一次答对</span></div></div>
   ${demo ? "" : `<h2>按计划，到今天该做的</h2><ul class="list">${wait.map(d => `<li><span>学 ${cn(d.date)}的新词</span><span>${Object.keys(G(d).known).length} / ${d.words.length}</span></li>`).join("")}${due.map(d => `<li><span>复习 ${cn(d.date)}的词，第 ${G(d).rounds.length + 1} 轮</span><span>${dueDate(d) < REAL ? `已过 ${gapDay(dueDate(d), REAL)} 天` : "今天"}</span></li>`).join("")}</ul>${wait.length + due.length ? "" : '<p class="hint">没有欠下的。</p>'}`}
   <h2>每组词沉到了哪一层</h2>${layers()}
-  <h2>每天的记录</h2><div class="log"><table><tr><th>日期</th><th>新词</th><th>复习</th><th>一次答对</th><th>没记牢</th></tr>${days.map(([d, x]) => `<tr><td>${cn(d)}</td>${x.tot ? `<td>${+x.n}</td><td>${+x.r}</td><td>${pc(x)}</td><td class="en">${x.hard.map(esc).join(", ")}</td>` : "<td></td><td></td><td></td><td>已打卡，没有明细</td>"}</tr>`).join("")}</table></div>
+  <h2>每天的记录</h2><div class="log"><table><tr><th>日期</th><th>新词</th><th>复习</th><th>一次答对</th><th>例句</th><th>没记牢</th></tr>${days.map(([d, x]) => `<tr><td>${cn(d)}</td>${x.tot ? `<td>${+x.n}</td><td>${+x.r}</td><td>${pc(x)}</td><td>${dayLog(d)[0] ? drillShort(dayLog(d)) : ""}</td><td class="en">${x.hard.map(esc).join(", ")}</td>` : `<td></td><td></td><td></td><td>${dayLog(d)[0] ? drillShort(dayLog(d)) : ""}</td><td>已打卡，没有明细</td>`}</tr>`).join("")}</table></div>
   <h2>容易错的词</h2>${bad.length ? `<ul class="list two">${bad.map(([w, k]) => `<li><span class="en">${esc(w)}</span><span>错 ${+k} 次</span></li>`).join("")}</ul>` : '<p class="hint">还没有。</p>'}
   <h2>遇到的海洋伙伴：${st.pets.length} 位</h2><div class="tank">${st.pets.filter(n => PET[n]).map(n => petCell(PET[n])).join("")}</div>
   <h2>捞到的漂流瓶：${st.bottles.length} 个</h2><ul class="list">${st.bottles.filter(i => BOTTLES[i]).map(i => `<li><span>${esc(BOTTLES[i][0])}</span><span>${st.at[i] ? cn(st.at[i]) : ""}</span></li>`).join("")}</ul>
@@ -108,6 +108,14 @@ function progress(r, note, demo) {
   $("#back").onclick = e => copy(`${NAME} 的学习进度，点开就恢复：\n${siteUrl(code)}#${code}/${pack(null, true).code}`, e.target, "已复制，去微信粘贴给学生");
   if ($("#one")) $("#one").onclick = e => { download(`${NAME} 学习存档 ${TODAY}.json`, JSON.parse(fileText(st, TODAY, false))); e.target.textContent = "已下载"; };
   $("#rm").onclick = async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "会删掉这个学生的全部记录，再点一次确认"; return; } await db("students", "delete", code); location.hash = ""; };
+}
+const drillShort = l => `${+l[0]} 句${l[2] ? `，找回 ${+l[2]}` : ""}`;
+function drill(r) { // 每句例句练到第几轮
+  const all = drills().filter(x => st.dr[x.k]), at = x => st.dr[x.k], part = [["还没想起来", x => at(x).f && at(x).l < 5], ["正在练", x => !at(x).f && at(x).l < 5], ["整句记住", x => at(x).l > 4]], days = Object.keys(st.sl).filter(d => st.sl[d][0]).sort().reverse();
+  const row = x => { const s = at(x); return `<li><div><span class="en">${star(x.s.e)}</span><small>${esc(x.s.z)}</small></div><span>${s.l > 4 ? "5 轮走完" : `第 ${s.l + 1} 轮，${s.d <= TODAY ? "现在该练" : `${cn(s.d)}再练`}`}${s.n ? `<br>没想起来 ${+s.n} 次` : ""}</span></li>`; };
+  show(`<div class="desk"><article class="page"><h1 class="rt">${esc(NAME)}</h1>${tabs(r.code, "/drill")}<p class="hint" style="margin-top:16px">看中文写英文，提示一轮比一轮少，第 4 轮起整句默写。下面是 ${cn(TODAY)}收到的情况。</p>${drillPanel(false)}
+  ${part.map(([t, f]) => { const list = all.filter(f); return list.length ? `<h2>${t}：${list.length} 句</h2><ul class="list sent">${list.map(row).join("")}</ul>` : ""; }).join("")}
+  ${days.length ? `<h2>每天练的例句</h2><div class="log"><table><tr><th>日期</th><th>练了</th><th>没想起来</th><th>找回</th><th>第一次整句默写</th><th>记住</th></tr>${days.map(d => `<tr><td>${cn(d)}</td>${st.sl[d].slice(0, 5).map(n => `<td>${+n}</td>`).join("")}</tr>`).join("")}</table></div>` : ""}</article></div>`, true);
 }
 function words(r, date) { // 每天的单词，带这个学生的掌握情况
   const d = dayOf(date); if (!d) return show(`<div class="desk"><article class="page"><h1 class="rt">${esc(NAME)}</h1>${tabs(r.code, "/words")}<p class="hint">这个学生还没有单词。</p></article></div>`, true);
@@ -121,7 +129,7 @@ function paper(r, date) { // 直接显示学生网站自己的单词纸，所以
   show(`<div class="desk"><article class="page"><h1 class="rt">${esc(NAME)}</h1>${tabs(r.code, "/paper")}${d ? `${pickDay(d)}<p class="hint">这是学生网站上的原版。<a href="${url}" target="_blank" rel="noopener">单独打开这一页</a></p><iframe class="orig" title="${esc(NAME)} ${cn(d.date)}的单词纸" src="${url}"></iframe>` : '<p class="hint">这个学生还没有单词。</p>'}</article></div>`, true); wireDay(r.code, "paper");
 }
 
-/* ---------- 地址：#学生代号/进度码 收下；#学生代号 看进度；#学生代号/words/日期；#学生代号/paper/日期 ---------- */
+/* ---------- 地址：#学生代号/进度码 收下；#学生代号 看进度；#学生代号/drill 看例句；#学生代号/words/日期；#学生代号/paper/日期 ---------- */
 let flashNote = "";
 async function route() {
   const [code, a = "", b = ""] = decodeURIComponent(location.hash.slice(1)).split("/");
@@ -137,7 +145,7 @@ async function route() {
   }
   const r = await db("students", "get", code); if (!r) return home();
   use(r.info, r.data, r.date); const n = flashNote; flashNote = "";
-  if (a === "words") words(r, b); else if (a === "paper") paper(r, b); else progress(r, n);
+  if (a === "words") words(r, b); else if (a === "drill") drill(r); else if (a === "paper") paper(r, b); else progress(r, n);
 }
 addEventListener("hashchange", route);
 (async () => {
