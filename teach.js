@@ -66,7 +66,7 @@ function show(html, back) {
   $("#app").innerHTML = html; scrollTo(0, 0); $("#app").focus({ preventScroll: true });
 }
 const pc = x => x.tot ? Math.round(x.ok / x.tot * 100) + "%" : "";
-const todo = () => ({ wait: DAYS.filter(d => d.date <= REAL && !G(d).learned), due: DAYS.filter(d => { const x = dueDate(d); return x && x <= REAL; }) });
+const todo = () => ({ wait: live().filter(d => d.date <= REAL && !G(d).learned), due: live().filter(d => { const x = dueDate(d); return x && x <= REAL; }) });
 const takeBox = `<h2>手动收记录</h2><p class="hint">平时点学生发来的链接就会自动收下。收到存档文件，或者链接点不开时，用这里。可以一次选多个文件，也可以把几个学生的消息一起粘贴进来。</p>
   <div class="acts left"><label class="btn small line">选存档文件<input type="file" id="pick" multiple accept=".json,.txt,application/json,text/plain" class="sr"></label></div><textarea id="bk" aria-label="粘贴学生发来的消息" placeholder="或者把整条消息粘贴到这里"></textarea><div class="acts left"><button class="btn small line" id="in">收下粘贴的内容</button></div><p id="told" class="hint" role="status"></p>`;
 function takeWire() {
@@ -87,8 +87,8 @@ async function home() {
   if ($("#dl")) $("#dl").onclick = e => { if (IN_WX) return backup(all.flatMap(r => { use(r.info, r.data, r.date); return packAll().map(c => `${NAME} ${cn(TODAY)}的存档：${siteUrl("teacher")}#${student}/${c}`); }), e.target); download(`${TITLE} 全部存档 ${REAL}.json`, { all: TITLE, saved: REAL, students: all }); e.target.textContent = "已下载"; };
 }
 const tabs = (code, on) => `<nav class="tabs" aria-label="${code}">${[["", "进度"], ["/drill", "例句"], ["/words", "单词"], ["/paper", "A4 单词纸"]].map(([k, t]) => `<a href="#${code}${k}" ${k === on ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav>`;
-const pickDay = (d, code, path) => `<div class="pickday"><label>哪一天 <select id="day">${DAYS.map((x, i) => `<option value="${x.date}" ${x === d ? "selected" : ""}>第 ${i + 1} 天，${cn(x.date)}</option>`).join("")}</select></label></div>`;
-const dayOf = date => byDate(date) || DAYS.filter(d => G(d).learned).pop() || DAYS.find(d => Object.keys(G(d).known).length) || DAYS[0];
+const pickDay = (d, code, path) => `<div class="pickday"><label>哪一天 <select id="day">${DAYS.map(x => `<option value="${x.date}" ${x === d ? "selected" : ""}>${x.old ? "重新开始以前" : `第 ${dayNo(x)} 天`}，${cn(x.date)}</option>`).join("")}</select></label></div>`;
+const dayOf = date => byDate(date) || live().filter(d => G(d).learned).pop() || live().find(d => Object.keys(G(d).known).length) || live()[0] || DAYS[0];
 const wireDay = (code, path) => { const s = $("#day"); if (s) s.onchange = () => location.hash = `${code}/${path}/${s.value}`; };
 
 function progress(r, note, demo) {
@@ -123,7 +123,7 @@ function words(r, date) { // 每天的单词，带这个学生的掌握情况
   const g = G(d), k = g.rounds.length, state = w => st.wrong[w.w] ? `<span class="late">错 ${+st.wrong[w.w]} 次</span>` : g.known[w.w] ? "已学会" : "没学";
   show(`<div class="desk"><article class="page"><h1 class="rt">${esc(NAME)}</h1>${tabs(r.code, "/words")}${pickDay(d)}
   <p class="hint">${d.words.length} 个词，学会 ${Object.keys(g.known).length} 个。${d.book ? `例句来自${esc(d.book)}。` : ""}${!g.learned ? (Object.keys(g.known).length ? "还没学完。" : "还没开始学。") : k >= ROUNDS.length ? "复习已全部完成。" : `已复习 ${k} 轮，下一轮在 ${cn(dueDate(d))}。`}点单词看全部意思和例句。</p>
-  ${d.words.map((w, i) => `<details class="wrow"><summary><small>${i + 1}</small><span class="en">${esc(w.w)}</span><small class="mean">${esc(gist(w))}</small><small>${state(w)}</small></summary><div class="in"><span class="ipa">${ipa(w)}</span><div class="der">${esc(w.der || "")}</div>${w.s.map(s => `<b class="p">${esc(s.p)}</b><div class="x en">${star(s.e)}</div><div class="z">${esc(s.z)}</div>${s.n || s.src ? `<div class="s">${s.n ? "知识点：" + esc(s.n) + "　" : ""}${esc(s.src || "")}</div>` : ""}`).join("")}</div></details>`).join("")}</article></div>`, true); wireDay(r.code, "words");
+  ${d.words.map((w, i) => `<details class="wrow"><summary><small>${i + 1}</small><span class="en">${esc(w.w)}</span><small class="mean">${esc(gist(w))}</small><small>${state(w)}</small></summary><div class="in"><span class="ipa">${ipa(w)}</span><div class="der">${esc(w.der || "")}</div>${w.more ? `<div class="s">还有：${esc(w.more)}</div>` : ""}${w.s.map(s => `<b class="p">${esc(s.p)}</b><div class="x en">${star(s.e)}</div><div class="z">${esc(s.z)}</div>${s.n || s.src ? `<div class="s">${s.n ? "知识点：" + esc(s.n) + "　" : ""}${esc(s.src || "")}</div>` : ""}`).join("")}</div></details>`).join("")}</article></div>`, true); wireDay(r.code, "words");
 }
 function paper(r, date) { // 直接显示学生网站自己的单词纸，所以每个学生的版式都保持原样
   const d = dayOf(date), url = d && siteUrl(r.code) + "?paper=" + d.date;

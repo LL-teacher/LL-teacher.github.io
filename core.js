@@ -2,11 +2,12 @@
 /* 学生网站和老师网站共用的部分：日期、进度、分享格式、海洋伙伴、图形。
    学生自己的内容不写在这里：代号、考试日期在 config.js，单词和漂流瓶在 data.js。 */
 const DEEP = ["#A9C3FF", "#86A6FF", "#6388FB", "#4D6BFE", "#3A50D9", "#2A3BA8", "#16204D"];
-let ROUNDS, GAP, teacher, student, EXAM, TOTAL, NAME, PETNAMES, TODAY, DEMO = null, st;
+let ROUNDS, GAP, DAILY, FRESH, teacher, student, EXAM, TOTAL, START, NAME, PETNAMES, TODAY, DEMO = null, st;
 function useSite(site, names) { // 换成某个学生的设置；老师网站会在多个学生之间切换
-  ({ teacher, student, exam: EXAM, total: TOTAL } = site);
+  ({ teacher, student, exam: EXAM, total: TOTAL, start: START = "" } = site); // start：重新开始的日期，连续打卡和总天数从这天算起
   NAME = `${teacher}-${student}`; // 显示用，如 L.L-mingchui
   ROUNDS = site.rounds || [1, 2, 4, 7, 15, 30, 60];
+  DAILY = site.daily || 10; FRESH = site.fresh || 2;
   GAP = ROUNDS.map(n => n === 60 ? "隔两个月" : `隔 ${n} 天`);
   PETNAMES = names || PETS.map(([, list]) => list.map(p => p.name));
 }
@@ -17,7 +18,7 @@ const siteUrl = code => LOCAL ? new URL(`../LL-${code}/`, location.href).href : 
 /* ---------- 工具 ---------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const star = s => esc(s).replace(/\*(.+?)\*/, "<b>$1</b>");
+const star = s => esc(s).replace(/\*(.+?)\*/g, "<b>$1</b>"); // 一句里可以标好几个词
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const addDay = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 const gapDay = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -125,6 +126,9 @@ const count = x => Object.values(x.g).reduce((a, g) => a + Object.keys(g.known).
 /* ---------- 进度 ---------- */
 const G = d => st.g[d.date] ||= { known: {}, learned: null, rounds: [], cur: {} };
 const D = () => st.days[TODAY] ||= { n: 0, r: 0, tot: 0, ok: 0, hard: [] };
+/* 重新开始以前的日子标了 old：留在 DAYS 最前面，旧打卡链接才读得对，单词纸也还能翻；但不再排复习，也不算进现在的进度 */
+const live = () => DAYS.filter(d => !d.old);
+const dayNo = d => DAYS.filter(x => !x.old === !d.old).indexOf(d) + 1;
 const byDate = x => DAYS.find(d => d.date === x);
 
 function dueDate(d) { // 下一轮的日期：错过了就顺延，两轮之间的间隔不缩短
@@ -135,14 +139,14 @@ function dueDate(d) { // 下一轮的日期：错过了就顺延，两轮之间�
   const min = addDay(g.rounds[k - 1], ROUNDS[k] - ROUNDS[k - 1]);
   return min > plan ? min : plan;
 }
-const dueGroups = () => DAYS.filter(d => { const x = dueDate(d); return x && x <= TODAY; });
+const dueGroups = () => live().filter(d => { const x = dueDate(d); return x && x <= TODAY; });
 function newGroup() { // 每天最多一组新词，漏掉的顺延
-  if (DAYS.some(d => G(d).learned === TODAY)) return null;
-  return DAYS.find(d => d.date <= TODAY && !G(d).learned) || null;
+  if (live().some(d => G(d).learned === TODAY)) return null;
+  return live().find(d => d.date <= TODAY && !G(d).learned) || null;
 }
 function hadTask(day) { // 那天有没有该做的事：没有安排的日子不算漏打卡
-  if (!DAYS.some(d => G(d).learned === day) && DAYS.some(d => d.date <= day && !(G(d).learned <= day && G(d).learned))) return true;
-  return DAYS.some(d => {
+  if (!live().some(d => G(d).learned === day) && live().some(d => d.date <= day && !(G(d).learned <= day && G(d).learned))) return true;
+  return live().some(d => {
     const g = G(d); if (!g.learned || g.learned > day) return false;
     const k = g.rounds.filter(r => r <= day).length; if (k >= ROUNDS.length) return false;
     const plan = addDay(g.learned, ROUNDS[k]), min = k ? addDay(g.rounds[k - 1], ROUNDS[k] - ROUNDS[k - 1]) : plan;
@@ -150,7 +154,7 @@ function hadTask(day) { // 那天有没有该做的事：没有安排的日子�
   });
 }
 function streak() {
-  const done = Object.keys(st.days).filter(d => st.days[d].done).sort();
+  const done = Object.keys(st.days).filter(d => st.days[d].done && d >= START).sort();
   let n = 0, pass = 0;
   if (done.length) for (let d = done[0]; d <= TODAY; d = addDay(d, 1)) {
     if (st.days[d]?.done) { n++; if (n % 7 === 0) pass = Math.min(2, pass + 1); }
@@ -163,8 +167,8 @@ function streak() {
    每天的 drill 里挑几句：[单词, 第几个义项, 关键搭配, [第 3 轮要写的几段]]。只能往后加，不能调换顺序，否则以前的链接会对错句子。
    st.dr 记每一句：l 完成了几轮（5 = 整句记住），m 连着几次没想起来，f 没想起来过、还没找回，d 下次哪天练，n 一共几次没想起来。
    st.sl 记每一天：[练了几句, 没想起来, 找回, 第一次整句默写, 记住, 新加]。 */
-const STEPS = ["挖一个词", "挖搭配", "留骨架", "整句默写", "隔月复查"], WAIT = [1, 3, 7, 14, 30], DAILY = 10, FRESH = 2;
-const drills = () => DAYS.flatMap(d => (d.drill || []).map(([w, i, chunk, hide], j) => ({ k: `${d.date}:${j}`, d, w, s: d.words.find(x => x.w === w).s[i], chunk, hide })));
+const STEPS = ["挖一个词", "挖搭配", "留骨架", "整句默写", "隔月复查"], WAIT = [1, 3, 7, 14, 30]; // 每天最多练几句、新加几句在 useSite 里：默认 10 和 2，config.js 可以改
+const drills = all => (all ? DAYS : live()).flatMap(d => (d.drill || []).map(([w, i, chunk, hide], j) => ({ k: `${d.date}:${j}`, d, w, s: d.words.find(x => x.w === w).s[i], chunk, hide })));
 const dayLog = d => st.sl[d] || [0, 0, 0, 0, 0, 0];
 function drillToday() { // 先练到期的，还有空位才加新的，所以漏几天也不会一下子堆很多
   const l = dayLog(TODAY), room = Math.max(0, DAILY - l[0]), all = drills(), at = x => st.dr[x.k];
@@ -181,11 +185,11 @@ function drillMark(k, right) { // 记下一次结果，返回这次发生了什�
   } else { t[1]++; s.n++; s.m++; s.f = 1; if (s.m > 1) { s.m = 0; if (s.l) { s.l--; out.down = true; } } s.d = addDay(TODAY, 1); }
   return out;
 }
-const wholeCount = () => Object.values(st.dr).filter(s => s.l > 3).length;
+const wholeCount = () => drills().filter(x => st.dr[x.k]?.l > 3).length;
 const drillLine = (l, whole) => `练了 ${+l[0]} 句${whole ? `，能整句默写 ${+whole} 句` : ""}`;
 function drillStages() { const at = [0, 0, 0, 0, 0, 0]; drills().forEach(x => { const s = st.dr[x.k]; if (s) at[s.l]++; }); return at; }
 function forecast() { // 按这个学生最近 14 次练习的结果，往后推算到考试；练满 14 天才算得出
-  const on = Object.keys(st.sl).filter(d => st.sl[d][0]).sort().slice(-14); if (!EXAM || on.length < 14 || TODAY >= EXAM || gapDay(on[13], TODAY) > 7) return null;
+  const on = Object.keys(st.sl).filter(d => st.sl[d][0] && d >= START).sort().slice(-14); if (!EXAM || on.length < 14 || TODAY >= EXAM || gapDay(on[13], TODAY) > 7) return null;
   const [n, miss] = on.reduce((a, d) => [a[0] + st.sl[d][0], a[1] + st.sl[d][1]], [0, 0]), p = miss / n, end = gapDay(TODAY, EXAM); let seed = 7, sum = 0;
   const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   for (let r = 0; r < 12; r++) {
@@ -207,7 +211,7 @@ function drillPanel(why) { // 例句走到哪里了；why 为真时，每一轮�
 }
 // 放进链接：开始了几句.哪些已经记住.没走完的每句三个字符.最近七天的记录
 function packDrill() {
-  const all = drills(), n = all.reduce((a, x, i) => st.dr[x.k] ? i + 1 : a, 0); if (!n) return "";
+  const all = drills(true), n = all.reduce((a, x, i) => st.dr[x.k] ? i + 1 : a, 0); if (!n) return "";
   let done = 0n, s = ""; all.slice(0, n).forEach((x, i) => {
     const r = st.dr[x.k]; if (r?.l > 4) { done |= 1n << BigInt(i); return; }
     s += B(r ? (((r.l * 2 + (r.m ? 1 : 0)) * 2 + (r.f ? 1 : 0)) * 31 + Math.max(0, Math.min(30, gapDay(TODAY, r.d)))) * 75 + Math.min(74, r.n) : 46655).padStart(3, "0");
@@ -215,7 +219,7 @@ function packDrill() {
   return [B(n), done.toString(36), s, ...Object.keys(st.sl).filter(d => st.sl[d][0]).sort().slice(-7).map(d => [off(d), ...st.sl[d]].map(B).join("-"))].join(".");
 }
 function unpackDrill(text, x, date) {
-  const [n, done, s, ...logs] = text.split("."), all = drills(), m = big(done); if (!(N(n) <= all.length)) throw 0; let p = 0;
+  const [n, done, s, ...logs] = text.split("."), all = drills(true), m = big(done); if (!(N(n) <= all.length)) throw 0; let p = 0;
   all.slice(0, N(n)).forEach((y, i) => {
     if (m >> BigInt(i) & 1n) { x.dr[y.k] = { l: 5, m: 0, f: 0, d: null, n: 0 }; return; }
     let v = N(s.slice(p, p += 3)); if (!(v >= 0)) throw 0; if (v === 46655) return;
@@ -241,13 +245,19 @@ function tidyDrill(x) { // 存档文件里只收认得的格式
    级数由“这一段的词都学会了没有”算出来，不另外记，链接也不用带。没写 sea 的，还是每学会 30 个词随机来一位（记在 st.pets）。 */
 const PER = 30;
 const PET = Object.fromEntries(PETS.flatMap(([layer, list]) => list.map(p => [p.name, { ...p, layer }])));
-const learned = () => DAYS.reduce((a, d) => a + Object.keys(G(d).known).length, 0);
-const parts = book => DAYS.filter(d => d.sea && (!book || d.book === book)).flatMap(d => Object.entries(d.sea).map(([c, [ch, en, zh]]) => {
-  const words = d.words.filter(w => w.c === c); return { d, c, ch, en, zh, words, own: words.every(w => G(d).known[w.w]) };
-}));
+const learned = () => live().reduce((a, d) => a + Object.keys(G(d).known).length, 0);
+function parts(book) {
+  const all = DAYS.filter(d => d.sea && (!book || d.book === book)).flatMap(d => Object.entries(d.sea).map(([c, [ch, en, zh]]) => {
+    const words = d.words.filter(w => w.c === c); return { d, c, ch, en, zh, words, own: words.every(w => G(d).known[w.w]) };
+  }));
+  return all.filter(x => { // 重新开始以后，同一句话会出现两次，只算一次：伙伴以前升的级留着，again 表示这一级以前就有
+    const y = all.find(y => y !== x && y.d.book === x.d.book && y.en === x.en);
+    if (x.d.old) return x.own && !y?.own; if (!y) return true; x.again = y.own; return x.own || !y.own;
+  });
+}
 function chapters(book) { // 这本书的各章和伙伴；第 0 个（书外的内容）排最后，没有动物
   const all = parts(book), info = window.BOOKS?.[book]?.ch || [];
-  return [...new Set(all.map(x => x.ch))].sort((a, b) => (a || 99) - (b || 99)).map(n => { const list = all.filter(x => x.ch === n), [en = "", zh = "", a, why = ""] = info[n] || []; return { id: `${book}|${n}`, book, n, en, zh, why, p: PET[a], list, got: list.filter(x => x.own).length }; });
+  return [...new Set(all.map(x => x.ch))].sort((a, b) => (a || 99) - (b || 99)).map(n => { const list = all.filter(x => x.ch === n), [en = "", zh = "", a, why = "", no = `第 ${n} 章`] = info[n] || []; return { id: `${book}|${n}`, book, n, no, en, zh, why, p: PET[a], list, got: list.filter(x => x.own).length }; });
 }
 const chapterOf = x => chapters(x.d.book).find(c => c.n === x.ch);
 const pals = book => chapters(book).filter(c => c.p);
@@ -255,7 +265,7 @@ const stars = c => `<span class="stars" aria-label="品质 ${c.got} 级，一共
 const medal = c => `<span class="medal q${c.got ? Math.ceil(c.got / c.list.length * 4) : 0}" style="--k:${c.got / c.list.length * 100}%"><span>${c.p ? c.p.svg : whale()}</span></span>`; // 外圈走到哪里、是什么颜色，就是品质
 const palCell = c => c.got ? `<button class="pet" data-s="${c.id}">${medal(c)}<span>${c.p.name}</span>${stars(c)}</button>` : `<div class="pet no">${medal(c)}<i>?</i></div>`;
 const partText = x => `<p class="en">${esc(x.en)}</p><p class="zh">${esc(x.zh)}</p>`;
-const chName = c => c.n ? `第 ${c.n} 章　${c.zh}` : c.zh;
+const chName = c => c.n ? `${c.no}　${c.zh}` : c.zh;
 const bookMap = book => chapters(book).map((c, i) => `<section class="tier chap" style="--c:${DEEP[Math.min(i, 6)]}"><h2><span class="cht">${chName(c)}<small>${esc(c.en)}</small></span></h2><div class="chrow">${c.got && c.p ? `<button class="pal" data-s="${c.id}">${medal(c)}<b>${c.p.name}</b>${stars(c)}</button>` : `<div class="pal${c.p ? " no" : ""}">${medal(c)}${c.p ? "<b>？</b>" : ""}${stars(c)}</div>`}<ol class="points">${c.list.map(x => x.own ? `<li><small>${x.c}</small>${partText(x)}</li>` : `<li class="no"><small>${x.c}</small></li>`).join("")}</ol></div></section>`).join("");
 function partClicks() {
   document.querySelectorAll("[data-s]").forEach(b => b.onclick = () => {
@@ -265,7 +275,7 @@ function partClicks() {
     d.querySelector("[data-x]").onclick = () => d.close(); d.onclose = null; d.showModal(); d.scrollTop = 0;
   });
 }
-const petPlan = () => { const last = DAYS.filter(d => d.sea && Object.keys(G(d).known).length).pop() || DAYS.find(d => d.sea); return last && last.book; }; // 正在读的书；没有 sea 就是 undefined
+const petPlan = () => { const last = live().filter(d => d.sea && Object.keys(G(d).known).length).pop() || live().find(d => d.sea); return last && last.book; }; // 正在读的书；没有 sea 就是 undefined
 function album() { // 这个学生的图鉴：每层按比例取，已经遇到的一定在里面
   const all = Object.keys(PET).length, size = TOTAL ? Math.min(all, Math.ceil(TOTAL / PER)) : all;
   let sum = 0, cut = 0;
@@ -277,7 +287,7 @@ function album() { // 这个学生的图鉴：每层按比例取，已经遇到�
 }
 const albumSize = () => album().reduce((a, l) => a + l.list.length, 0);
 function meet() { // 从浅到深一层一层来，同一层里来的是谁不固定
-  const n = DAYS.reduce((a, d) => a + (d.sea ? 0 : Object.keys(G(d).known).length), 0), size = albumSize(), due = Math.min(size, TOTAL && n >= TOTAL ? size : Math.floor(n / PER));
+  const n = live().reduce((a, d) => a + (d.sea ? 0 : Object.keys(G(d).known).length), 0), size = albumSize(), due = Math.min(size, TOTAL && n >= TOTAL ? size : Math.floor(n / PER));
   while (st.pets.length < due) {
     const l = album().map(l => l.list.filter(p => !st.pets.includes(p.name))).find(l => l.length); if (!l) break;
     const p = l[Math.random() * l.length | 0]; st.pets.push(p.name); st.met[p.name] = TODAY;
@@ -321,7 +331,7 @@ async function copy(text, btn, ok) {
 }
 
 function layers() {
-  const at = [...Array(8)].map(() => []); DAYS.forEach(d => { const g = G(d); if (g.learned) at[g.rounds.length].push(cn(d.date)); });
+  const at = [...Array(8)].map(() => []); live().forEach(d => { const g = G(d); if (g.learned) at[g.rounds.length].push(cn(d.date)); });
   const row = (t, s, l, bg, fg) => `<div class="layer" style="background:${bg};color:${fg}"><div><b>${t}</b><small>${s}</small></div><div>${l.map(x => `<span class="chip">${x}</span>`).join("")}</div></div>`;
   return `${row("刚学完", "还没复习", at[0], "#DCE6FF", "#16204D")}${ROUNDS.map((_, i) => row(`第 ${i + 1} 轮`, GAP[i], at[i + 1], DEEP[i], i < 2 ? "#16204D" : "#fff")).join("")}`;
 }
